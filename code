@@ -1,0 +1,178 @@
+/*
+FULL STACK EXAMPLE — Redux Toolkit Shopping Cart (MERN Stack)
+
+🧩 Tech Stack:
+Backend: Node.js + Express + MongoDB + Mongoose  
+Frontend: React + Redux Toolkit + Axios  
+
+⚙️ Steps to run:
+1️⃣ Create folders: backend and client
+2️⃣ In backend: npm init -y && npm install express mongoose cors dotenv
+3️⃣ In client: npx create-react-app .
+4️⃣ In client: npm install @reduxjs/toolkit react-redux axios
+5️⃣ Run backend: node server.js
+6️⃣ Run frontend: npm start
+*/
+
+//////////////////// BACKEND ////////////////////
+
+//// backend/.env
+PORT=5000
+MONGO_URI=mongodb://127.0.0.1:27017/shopping_cart_demo
+
+//// backend/server.js
+const express = require("express");
+const mongoose = require("mongoose");
+const cors = require("cors");
+const dotenv = require("dotenv");
+dotenv.config();
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+// MongoDB Connection
+mongoose.connect(process.env.MONGO_URI)
+  .then(() => console.log("✅ MongoDB Connected"))
+  .catch((err) => console.error(err));
+
+// Product Schema
+const ProductSchema = new mongoose.Schema({
+  name: String,
+  price: Number,
+  image: String,
+});
+const Product = mongoose.model("Product", ProductSchema);
+
+// Routes
+app.get("/api/products", async (req, res) => {
+  const products = await Product.find();
+  res.json(products);
+});
+
+// Seed demo products (optional)
+app.get("/api/seed", async (req, res) => {
+  await Product.deleteMany();
+  await Product.insertMany([
+    { name: "Laptop", price: 70000, image: "💻" },
+    { name: "Smartphone", price: 40000, image: "📱" },
+    { name: "Headphones", price: 3000, image: "🎧" },
+  ]);
+  res.json({ msg: "Seeded!" });
+});
+
+app.listen(process.env.PORT, () => console.log(`🚀 Server running on port ${process.env.PORT}`));
+
+//////////////////// FRONTEND ////////////////////
+
+//// client/src/api.js
+import axios from "axios";
+export default axios.create({
+  baseURL: "http://localhost:5000/api",
+});
+
+//// client/src/app/store.js
+import { configureStore } from "@reduxjs/toolkit";
+import cartReducer from "../features/cartSlice";
+export const store = configureStore({
+  reducer: {
+    cart: cartReducer,
+  },
+});
+
+//// client/src/features/cartSlice.js
+import { createSlice } from "@reduxjs/toolkit";
+
+const cartSlice = createSlice({
+  name: "cart",
+  initialState: {
+    items: [],
+    total: 0,
+  },
+  reducers: {
+    addToCart: (state, action) => {
+      const item = action.payload;
+      const existing = state.items.find((i) => i._id === item._id);
+      if (existing) existing.quantity += 1;
+      else state.items.push({ ...item, quantity: 1 });
+      state.total = state.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    },
+    removeFromCart: (state, action) => {
+      state.items = state.items.filter((i) => i._id !== action.payload);
+      state.total = state.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    },
+    clearCart: (state) => {
+      state.items = [];
+      state.total = 0;
+    },
+  },
+});
+
+export const { addToCart, removeFromCart, clearCart } = cartSlice.actions;
+export default cartSlice.reducer;
+
+//// client/src/index.js
+import React from "react";
+import ReactDOM from "react-dom/client";
+import App from "./App";
+import { Provider } from "react-redux";
+import { store } from "./app/store";
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(
+  <Provider store={store}>
+    <App />
+  </Provider>
+);
+
+//// client/src/App.js
+import React, { useEffect, useState } from "react";
+import api from "./api";
+import { useDispatch, useSelector } from "react-redux";
+import { addToCart, removeFromCart, clearCart } from "./features/cartSlice";
+
+export default function App() {
+  const [products, setProducts] = useState([]);
+  const dispatch = useDispatch();
+  const { items, total } = useSelector((state) => state.cart);
+
+  useEffect(() => {
+    api.get("/products").then((res) => setProducts(res.data));
+  }, []);
+
+  return (
+    <div style={{ padding: 20 }}>
+      <h1>🛒 Redux Toolkit Shopping Cart</h1>
+      <h3>Available Products</h3>
+      <div style={{ display: "flex", gap: 20 }}>
+        {products.map((p) => (
+          <div
+            key={p._id}
+            style={{ border: "1px solid #ccc", padding: 10, borderRadius: 10 }}
+          >
+            <h4>{p.image} {p.name}</h4>
+            <p>₹{p.price}</p>
+            <button onClick={() => dispatch(addToCart(p))}>Add to Cart</button>
+          </div>
+        ))}
+      </div>
+
+      <hr />
+      <h3>Your Cart</h3>
+      {items.length === 0 ? (
+        <p>Cart is empty</p>
+      ) : (
+        <ul>
+          {items.map((i) => (
+            <li key={i._id}>
+              {i.name} x {i.quantity} — ₹{i.price * i.quantity}
+              <button onClick={() => dispatch(removeFromCart(i._id))}>❌</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h4>Total: ₹{total}</h4>
+      <button onClick={() => dispatch(clearCart())}>Clear Cart</button>
+    </div>
+  );
+}
